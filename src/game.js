@@ -411,7 +411,7 @@ export class Game {
       yaw: 0, pitch: 0, hp: PLAYER.maxHealth, alive: false, respawnAt: 0, protectUntil: 0,
       weapon: 'rifle', mag: Object.fromEntries(GUNS.map(w => [w, WEAPONS[w].mag])), reloadUntil: 0, nextShot: 0, bloom: 0,
       loadout: { ...DEFAULT_LOADOUT }, pendingLoadout: null,
-      nades: GRENADE.max, nadeT: 0, blinkCd: 0, blink: null, nextMelee: 0, afk: false,
+      nades: GRENADE.max, nadeT: 0, blinkCd: 0, blinkReserve: false, blink: null, nextMelee: 0, afk: false,
       kills: 0, deaths: 0, score: 0, streak: 0, best: 0, wins: 0, lastHurt: -99, lastSeen: now(), killedBy: null,
       avatar: null,
     };
@@ -464,7 +464,7 @@ export class Game {
     if (p.pendingLoadout && !this.plant) { p.loadout = p.pendingLoadout; p.pendingLoadout = null; }
     for (const w of GUNS) p.mag[w] = WEAPONS[w].mag;
     p.spray = 0; p.reloadUntil = 0; p.bloom = 0; p.spawnT = this.time; p.firedSinceSpawn = false;
-    p.nades = GRENADE.max; p.nadeT = 0; p.blinkCd = 0; p.blink = null; p.weapon = this.ownedWeapons(p)[0]; p.armour = 0;
+    p.nades = GRENADE.max; p.nadeT = 0; p.blinkCd = 0; p.blinkReserve = false; p.blink = null; p.weapon = this.ownedWeapons(p)[0]; p.armour = 0;
     if (this.plant && p.inv) { p.nades = p.inv.nades; p.armour = p.inv.armour; }
     p.yaw = Math.atan2(spot[0], spot[2]); // face roughly toward the centre
     p.pitch = 0;
@@ -823,13 +823,20 @@ export class Game {
     sfx.throw(null);
   }
 
+  _finishBlink(p, cooldown) {
+    p.blink.dead = true;
+    p.blink = null;
+    p.blinkCd = p.blinkReserve ? 0 : cooldown;
+    p.blinkReserve = false;
+  }
+
   teleport(p) {
     const b = p.blink;
     if (!b) return;
     const target = [b.pos[0], b.pos[1] - 0.9, b.pos[2]];
     if (b.normal) { target[0] += b.normal[0] * 0.45; target[2] += b.normal[2] * 0.45; }
     const spot = findFreeSpot(this.world, target, p.ms.height);
-    b.dead = true; p.blink = null; p.blinkCd = BLINK.cooldown;
+    this._finishBlink(p, BLINK.cooldown);
     if (!spot) { if (p.isLocal) this.hud.notice('BLINK BLOCKED'); return; }
     const from = [...p.ms.pos];
     p.ms.pos[0] = spot[0]; p.ms.pos[1] = spot[1]; p.ms.pos[2] = spot[2];
@@ -948,7 +955,7 @@ export class Game {
       if (pr.fuse <= 0) {
         pr.dead = true;
         const owner = this.players.get(pr.owner);
-        if (owner && owner.blink === pr) { owner.blink = null; owner.blinkCd = BLINK.cooldown * 0.5; }
+        if (owner && owner.blink === pr) this._finishBlink(owner, BLINK.cooldown * 0.5);
         return;
       }
     }
@@ -1047,9 +1054,11 @@ export class Game {
         player.hp += gain;
         this.hud.feedText('Health +' + Math.round(gain), item.color);
       } else {
-        if (player.blinkCd <= 0 || player.blink) continue;
+        if (player.blinkReserve) continue;
+        player.blinkReserve = player.blinkCd <= 0;
         player.blinkCd = 0;
-        this.hud.feedText('Blink ready', item.color);
+        this.hud.notice(player.blinkReserve ? '+1 BLINK STORED' : 'BLINK RECHARGED');
+        this.effects.ring([item.x, item.y + 0.3, item.z], item.color);
       }
       item.readyAt = this.time + 20;
       item.mesh.visible = item.ring.visible = false;
@@ -1770,7 +1779,7 @@ export class Game {
     const blinkActive = !!(L.blink && !L.blink.dead);
     h.setAbilities({
       nades: L.nades, nadeMax: GRENADE.max, nadePct: L.nadeT / GRENADE.rechargeTime, nadeLeft: GRENADE.rechargeTime - L.nadeT, bought: !!this.plant,
-      blink: blinkActive ? 'active' : L.blinkCd > 0 ? 'cooldown' : 'ready', blinkPct: L.blinkCd / BLINK.cooldown, blinkCd: L.blinkCd,
+      blink: blinkActive ? 'active' : L.blinkCd > 0 ? 'cooldown' : 'ready', blinkPct: L.blinkCd / BLINK.cooldown, blinkCd: L.blinkCd, blinkReserve: L.blinkReserve,
       knifeReady: this.time >= L.nextMelee,
     });
     h.setCrosshair(this.spreadFor(L, this.adsAccuracy(L, this.view.ads)), L.alive && this.view.ads < 0.6, L.weapon === 'knife');
@@ -1785,6 +1794,8 @@ export class Game {
     else if (L.alive && this.plant && this.plant.ph === 'buy' && this.panelOpen !== 'buy') prompt = `Press ${h.kb('buy')} to buy`;
     else if (L.alive) {
       if (blinkActive) prompt = `Press ${h.kb('blink')} to WARP to your disc`;
+      else if (L.blinkReserve && this.map.pickups?.some(i => !i.health && i.mesh.visible &&
+        Math.hypot(i.x - L.ms.pos[0], i.y - L.ms.pos[1], i.z - L.ms.pos[2]) < 1.5)) prompt = 'Blink reserve full';
       else if (W.mag && L.mag[L.weapon] === 0 && !reloading) prompt = `Press ${h.kb('reload')} to reload`;
       else if (this.match.phase === 'warmup' && this.match.round === 1) prompt = `Press ${h.kb('help')} for controls &amp; abilities`;
     }
