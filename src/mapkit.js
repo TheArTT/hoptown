@@ -207,7 +207,7 @@ export function createKit(world) {
   }
 
   // straight stairs: from (x,z) start, rising along +x/-x/+z/-z
-  function stairs(x0, z0, width, dir, steps, rise, run, baseY, mat) {
+  function stairs(x0, z0, width, dir, steps, rise, run, baseY, mat, thickness = Infinity) {
     // remember the space in front of the bottom step and past the top one (checked by test/stairs.mjs)
     const L = steps * run, top = baseY + rise * steps, P = 0.9;
     const zone = (a, b, y) => dir === '+x' ? [[x0 + a, y, z0], [x0 + b, y + 1.75, z0 + width]] : dir === '-x' ? [[x0 - b, y, z0], [x0 - a, y + 1.75, z0 + width]]
@@ -215,11 +215,13 @@ export function createKit(world) {
     STAIR_LOG.push({ bottom: tf(B.rot, ...zone(-P, -0.02, baseY + 0.05)), top: tf(B.rot, ...zone(L + 0.02, L + P, top + 0.05)), width });
     for (let i = 0; i < steps; i++) {
       const h = baseY + rise * (i + 1);
+      // Limit tread depth vertically when another flight runs underneath.
+      const bottom = Math.max(baseY, h - thickness);
       const a = i * run, b = (i + 1) * run;
-      if (dir === '+x') B.box([x0 + a, baseY, z0], [x0 + b, h, z0 + width], mat);
-      if (dir === '-x') B.box([x0 - b, baseY, z0], [x0 - a, h, z0 + width], mat);
-      if (dir === '+z') B.box([x0, baseY, z0 + a], [x0 + width, h, z0 + b], mat);
-      if (dir === '-z') B.box([x0, baseY, z0 - b], [x0 + width, h, z0 - a], mat);
+      if (dir === '+x') B.box([x0 + a, bottom, z0], [x0 + b, h, z0 + width], mat);
+      if (dir === '-x') B.box([x0 - b, bottom, z0], [x0 - a, h, z0 + width], mat);
+      if (dir === '+z') B.box([x0, bottom, z0 + a], [x0 + width, h, z0 + b], mat);
+      if (dir === '-z') B.box([x0, bottom, z0 - b], [x0 + width, h, z0 - a], mat);
     }
   }
 

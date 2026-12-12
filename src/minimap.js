@@ -20,9 +20,21 @@ export class Minimap {
     this.rebuild();
   }
 
-  // Render the map's colliders top-down into an offscreen image once per map.
+  // Cache each visited level so returning to it does not redraw the geometry.
   rebuild() {
-    const boxes = this.g.world.boxes.filter(b => b.max[1] < 40 && b.min[1] > -0.5 && b.min[1] < (this.g.map.mmCeiling ?? Infinity));
+    this.deaths = []; this.spotted.clear();
+    this.levels = new Map();
+    this._setLevel(0);
+  }
+
+  _setLevel(level) {
+    this.level = level;
+    if (this.levels.has(level)) { this.img = this.levels.get(level); return; }
+    const height = this.g.map.floorHeight;
+    const base = height ? level * height : 0;
+    const boxes = this.g.world.boxes.filter(b => height
+      ? b.max[1] > base + 0.1 && b.min[1] < base + 2
+      : b.max[1] < 40 && b.min[1] > -0.5 && b.min[1] < (this.g.map.mmCeiling ?? Infinity));
     const inv = this.g.world.boxes.filter(b => b.tag === 'invisible');
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
     for (const b of inv.length ? inv : boxes) { minX = Math.min(minX, b.max[0]); maxX = Math.max(maxX, b.min[0]); minZ = Math.min(minZ, b.max[2]); maxZ = Math.max(maxZ, b.min[2]); }
@@ -36,7 +48,7 @@ export class Minimap {
     g.fillStyle = desert ? '#ead9b4' : this.g.mapId === 'drill' ? '#dcdcd8' : '#dfe6d2'; g.fillRect(0, 0, c.width, c.height);
     const sorted = boxes.filter(b => b.tag !== 'invisible').sort((a, b) => a.max[1] - b.max[1]);
     for (const b of sorted) {
-      const h = b.max[1];
+      const h = b.max[1] - base;
       if (h < 0.2) continue;
       const x = (b.min[0] - minX) * SCALE, y = (b.min[2] - minZ) * SCALE;
       const w = (b.max[0] - b.min[0]) * SCALE, d = (b.max[2] - b.min[2]) * SCALE;
@@ -48,7 +60,7 @@ export class Minimap {
     for (let x = 0; x < c.width; x += 10 * SCALE) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, c.height); g.stroke(); }
     for (let y = 0; y < c.height; y += 10 * SCALE) { g.beginPath(); g.moveTo(0, y); g.lineTo(c.width, y); g.stroke(); }
     this.img = c;
-    this.deaths = []; this.spotted.clear();
+    this.levels.set(level, c);
   }
 
   toggle(force) {
@@ -88,12 +100,18 @@ export class Minimap {
     this.acc += dt;
     if (this.acc < 1 / 30) return;
     this.acc = 0;
+    const height = this.g.map.floorHeight, ms = this.g.local.ms;
+    if (height && ms.onGround) {
+      const level = Math.max(0, Math.round(ms.pos[1] / height));
+      if (level !== this.level) this._setLevel(level);
+    }
     if (this.open) this._drawBig(); else this._drawMini();
   }
 
   _markers() {
     const g = this.g, L = g.local, out = [];
     for (const item of g.map.pickups || []) {
+      if (g.map.floorHeight && item.y !== this.level * g.map.floorHeight) continue;
       if (item.mesh.visible) out.push({ kind: 'pickup', x: item.x, z: item.z, color: item.color, health: item.health });
     }
     for (const o of g.players.values()) {
@@ -188,6 +206,13 @@ export class Minimap {
     c.fillText('N', 0, -(h / 2) + 9);
     c.restore();
     this._selfArrow(c, w / 2, h / 2, 0);
+    if (g.map.floorHeight) {
+      c.save();
+      c.fillStyle = '#162334'; c.fillRect(w / 2 - 22, h - 22, 44, 18);
+      c.fillStyle = '#fff'; c.font = 'bold 12px monospace'; c.textAlign = 'center';
+      c.fillText('F' + (this.level + 1), w / 2, h - 9);
+      c.restore();
+    }
   }
 
   _drawBig() {
