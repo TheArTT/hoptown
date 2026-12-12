@@ -6,7 +6,7 @@ import { buildMap, PLANT_MAPS } from './maps/index.js';
 import { Breakables } from './breakables.js';
 import { MODES, TEAMS, FLAG, other, resolveRules } from './modes.js';
 import { Minimap } from './minimap.js';
-import { makeMoveState, emptyInput, stepMovement, findFreeSpot } from './movement.js';
+import { makeMoveState, emptyInput, stepMovement, fallDamage, findFreeSpot } from './movement.js';
 import { Avatar } from './avatar.js';
 import { getCharacter } from './characters.js';
 import { ViewModel } from './viewmodel.js';
@@ -457,6 +457,7 @@ export class Game {
     }).sort((a, b) => b.d - a.d);
     const s = scored[Math.floor(Math.random() * Math.min(3, scored.length))].s;
     const spot = findFreeSpot(this.world, s) || s;
+    p.ms.padLaunchY = null;
     p.ms.pos[0] = spot[0]; p.ms.pos[1] = spot[1]; p.ms.pos[2] = spot[2];
     p.ms.vel = [0, 0, 0]; p.ms.onGround = false; p.ms.sliding = false; p.ms.crouching = false; p.ms.height = PLAYER.height;
     p.prevPos = [...p.ms.pos];
@@ -839,6 +840,7 @@ export class Game {
     this._finishBlink(p, BLINK.cooldown);
     if (!spot) { if (p.isLocal) this.hud.notice('BLINK BLOCKED'); return; }
     const from = [...p.ms.pos];
+    p.ms.padLaunchY = null;
     p.ms.pos[0] = spot[0]; p.ms.pos[1] = spot[1]; p.ms.pos[2] = spot[2];
     p.prevPos = [...p.ms.pos];
     p.ms.vel[1] = Math.max(p.ms.vel[1], 1.5);
@@ -1609,13 +1611,13 @@ export class Game {
           if (dy > 0.05) this.view.step = Math.max(-0.6, this.view.step - dy);
         }
         this._moveEvents(L);
-        if (L.ms.pos[1] < this.map.bounds.minY) this.kill(L, L.id, 'fall', false);
+        if (L.alive && L.ms.pos[1] < this.map.bounds.minY) this.kill(L, L.id, 'fall', false);
       }
       for (const b of this.bots) if (b.p.alive) {
         b.p.prevPos = [...b.p.ms.pos];
         b.step(SIM_DT);
         this._moveEvents(b.p);
-        if (b.p.ms.pos[1] < this.map.bounds.minY) this.kill(b.p, b.p.id, 'fall', false);
+        if (b.p.alive && b.p.ms.pos[1] < this.map.bounds.minY) this.kill(b.p, b.p.id, 'fall', false);
       }
       for (const pr of this.projectiles) if (!pr.dead) this._stepProjectile(pr, SIM_DT);
     }
@@ -1683,6 +1685,12 @@ export class Game {
       if (e === 'jump') sfx.jump(pos);
       else if (e === 'djump') { sfx.djump(pos); this.effects.burst([p.ms.pos[0], p.ms.pos[1] + 0.1, p.ms.pos[2]], 12, '#ffffff', 2, 0.35, null, 2); }
       else if (e === 'land') {
+        const amount = fallDamage(p.ms);
+        if (amount > 0) {
+          const before = p.hp;
+          this.damage(p, amount, p.id, 'fall', false);
+          if (p.isLocal && p.hp < before) this.hud.notice(p.alive ? `FALL −${amount} HP` : 'FATAL FALL');
+        }
         sfx.land(pos, Math.min(1.5, (p.ms.landSpeed || 5) / 8)); if (p.isLocal) this.view.land = Math.min(0.25, (p.ms.landSpeed || 0) * 0.018);
         if ((p.ms.landSpeed || 0) > 7) this.effects.dust(p.ms.pos, this.map.env.dust || '#cbbf9f', Math.min(10, Math.round((p.ms.landSpeed || 0) / 2)), 1.8);
       }

@@ -12,6 +12,8 @@ export const PLAYER = {
   stepHeight: 0.5,
   mantleHeight: 0.9,
   maxHealth: 100,
+  safeFallHeight: 5,
+  fallDamagePerMeter: 10,
   regenDelay: 4.0,       // seconds after last damage before regen
   regenRate: 25,         // hp per second
   spawnProtect: 1.5,

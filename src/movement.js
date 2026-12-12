@@ -8,8 +8,18 @@ export function makeMoveState(pos = [0, 0, 0]) {
     onGround: false, height: PLAYER.height, crouching: false,
     sliding: false, slideTime: 0, slideCd: 0, slideArmed: false,
     jumpsLeft: 1, jumpPrev: false, crouchPrev: false,
-    landedAt: 0, events: [],
+    landedAt: 0, padLaunchY: null, events: [],
   };
+}
+
+// Convert impact speed to the equivalent drop under game gravity. Catching
+// a ladder or double jumping naturally cancels the earlier downward speed.
+export function fallDamage(s) {
+  if (!s.onGround || !s.events.includes('land')) return 0;
+  const drop = s.landSpeed ** 2 / (2 * MOVE.gravity);
+  // Only the descent below a jump pad's launch point counts.
+  const height = s.padLaunchY == null ? drop : Math.min(drop, s.padLaunchY - s.pos[1]);
+  return Math.max(0, Math.round((height - PLAYER.safeFallHeight) * PLAYER.fallDamagePerMeter));
 }
 
 export function emptyInput() {
@@ -35,6 +45,7 @@ function accelerate(vel, wx, wz, wishSpeed, accel, dt) {
 
 export function stepMovement(s, inp, dt, world) {
   s.events.length = 0;
+  if (s.onGround || s.onLadder) s.padLaunchY = null;
   const sy = Math.sin(inp.yaw), cy = Math.cos(inp.yaw);
   // camera looks down -Z at yaw 0
   const fx = -sy, fz = -cy, rx = cy, rz = -sy;
@@ -205,6 +216,7 @@ export function stepMovement(s, inp, dt, world) {
         s.pos[1] >= p.min[1] - 0.05 && s.pos[1] < p.max[1] + 0.3) {
       s.vel[0] = p.vel[0]; s.vel[1] = p.vel[1]; s.vel[2] = p.vel[2];
       s.onGround = false; s.jumpsLeft = 1; s.sliding = false;
+      s.padLaunchY = p.max[1];
       s.events.push('pad');
     }
   }
